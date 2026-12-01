@@ -6,7 +6,7 @@ suppressPackageStartupMessages({
 })
 
 descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
-
+  
   # CONFIGURATION
   
   dir.create(OUTPUT_DIR, recursive = TRUE, showWarnings = FALSE)
@@ -79,6 +79,12 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     return("ns")
   }
   
+  format_p_value <- function(p) {
+    if (is.na(p) || !is.finite(p)) return("p = NA")
+    if (p < 0.001) return("p < 0.001")
+    paste0("p = ", formatC(p, format = "f", digits = 3))
+  }
+  
   add_significance <- function(plot, data, value) {
     
     test_data <- data[
@@ -108,7 +114,13 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     )
     
     p_value <- test$p.value
-    label <- significance_label(p_value)
+    
+    label <- paste0(
+      significance_label(p_value),
+      " (",
+      format_p_value(p_value),
+      ")"
+    )
     
     y_max <- max(test_data[[value]], na.rm = TRUE)
     y_min <- min(test_data[[value]], na.rm = TRUE)
@@ -722,7 +734,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   
   
   # 10. EXPRESSION DENSITY
-
+  
   expression_df <- data.frame(
     Expression = as.vector(logCPM),
     Sample = rep(
@@ -915,11 +927,11 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   
   
   # 14. H3 K27M VAF
-  
   if ("vaf_h3_K27M" %in% names(metadata)) {
     
-    
+    # --------------------------------------------------
     # VAF DATA
+    # --------------------------------------------------
     
     vaf_data <- data.frame(
       VAF = suppressWarnings(
@@ -933,8 +945,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     # Remove non-finite VAF values from outlier detection
     vaf_data$Outlier <- FALSE
     
-    
+    # --------------------------------------------------
     # OUTLIER DETECTION
+    # --------------------------------------------------
     
     vaf_data$Outlier <- FALSE
     
@@ -978,9 +991,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       )
     }
     
-    
+    # --------------------------------------------------
     # OUTLIER TABLE
-    
+    # --------------------------------------------------
     
     vaf_outliers <- vaf_data[
       vaf_data$Outlier &
@@ -1001,9 +1014,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       )
     }
     
-    
+    # --------------------------------------------------
     # POINT POSITIONS
-    
+    # --------------------------------------------------
     
     set.seed(123)
     
@@ -1018,9 +1031,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       match(vaf_outliers$Name, vaf_data$Name)
     ]
     
-    
+    # --------------------------------------------------
     # VAF BOXPLOT
-    
+    # --------------------------------------------------
     
     vaf_plot <- ggplot() +
       
@@ -1091,9 +1104,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
         y = "VAF"
       )
     
-    
+    # --------------------------------------------------
     # SIGNIFICANCE TEST
-    
+    # --------------------------------------------------
     
     vaf_result <- add_significance(
       vaf_plot,
@@ -1108,9 +1121,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
         vaf_result$result
     }
     
-    
+    # --------------------------------------------------
     # SAVE VAF BOXPLOT
-    
+    # --------------------------------------------------
     
     ggsave(
       file.path(
@@ -1124,9 +1137,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       dpi = 300
     )
     
-    
+    # --------------------------------------------------
     # VAF VS PC1
-    
+    # --------------------------------------------------
     
     vaf_pc1 <- ggplot(
       vaf_data,
@@ -1173,311 +1186,417 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   }
   
   
-
-  # 15. EMT GENE EXPRESSION
-
-  EMT_GENES <- c(
-    "SNAI1",
-    "TWIST1",
-    "FN1",
-    "CDH2",
-    "CDH11"
+  
+  # 16. GENE CATEGORIES FIGURE (oncoprint-style heatmap, TP53 WT vs MUT)
+  #
+  # Reuses objects already defined in the main script:
+  #   logCPM, GROUP, GROUP_COLORS, OUTPUT_DIR, FIG,
+  #   significance_label(), format_p_value()
+  # Requires: ggplot2, patchwork
+  
+  library(ggplot2)
+  library(patchwork)
+  
+  WT_LEVEL  <- "DMG_H3.3_K27M_TP53wt"
+  MUT_LEVEL <- "DMG_H3.3_K27M_TP53mut"
+  
+  # Fallbacks if the helper functions are not in the session
+  
+  if (!exists("significance_label")) {
+    significance_label <- function(p) {
+      if (is.na(p)) "ns"
+      else if (p < 0.001) "***"
+      else if (p < 0.01) "**"
+      else if (p < 0.05) "*"
+      else "ns"
+    }
+  }
+  
+  if (!exists("format_p_value")) {
+    format_p_value <- function(p) {
+      ifelse(
+        is.na(p), "NA",
+        ifelse(p < 0.001, "p<0.001", paste0("p=", formatC(p, digits = 2, format = "g")))
+      )
+    }
+  }
+  
+  # ---------------------------------------------------------------
+  # 1. Categories and genes (order = order of display, top to bottom)
+  #    Genes = official symbol used to match rownames(logCPM);
+  #    label = text displayed on the figure
+  # ---------------------------------------------------------------
+  
+  gene_sets <- list(
+    "p53 Activation" = c(
+      "CDKN1A (p21)" = "CDKN1A", "MDM2" = "MDM2", "BAX" = "BAX",
+      "BBC3" = "BBC3", "GADD45A" = "GADD45A", "DDB2" = "DDB2"
+    ),
+    "p53 Repression / Cell Cycle" = c(
+      "FOXM1" = "FOXM1", "MKI67" = "MKI67", "TOP2A" = "TOP2A",
+      "CDK1" = "CDK1", "CCNB1" = "CCNB1", "E2F1" = "E2F1"
+    ),
+    "p53 Bypass Proxies" = c(
+      "MDM4" = "MDM4", "TP53BP1" = "TP53BP1", "PPM1D" = "PPM1D", "TP53" = "TP53"
+    ),
+    "DNA Repair & CIN" = c(
+      "BRCA1" = "BRCA1", "BRCA2" = "BRCA2", "RAD51" = "RAD51",
+      "CHEK1" = "CHEK1", "ATR" = "ATR", "RB1" = "RB1", "MGMT" = "MGMT"
+    ),
+    "RTK Signaling" = c(
+      "PDGFRA" = "PDGFRA", "MET" = "MET", "EGFR" = "EGFR"
+    ),
+    "PI3K / AKT / mTOR" = c(
+      "PIK3CA" = "PIK3CA", "PTEN" = "PTEN", "ACVR1" = "ACVR1"
+    ),
+    "MYC Signaling" = c(
+      "MYC" = "MYC", "MYCN" = "MYCN", "CCDC26" = "CCDC26"
+    ),
+    "CREB5 / SWI-SNF" = c(
+      "CREB5" = "CREB5", "ID1" = "ID1", "SMARCA4 (BRG1)" = "SMARCA4"
+    ),
+    "OPC-like & Glial States" = c(
+      "PDGFRA" = "PDGFRA", "BMI1" = "BMI1", "OLIG2" = "OLIG2", "SOX2" = "SOX2"
+    ),
+    "EMT" = c(
+      "SNAI1" = "SNAI1", "TWIST1" = "TWIST1", "FN1" = "FN1",
+      "CDH2" = "CDH2", "CDH11" = "CDH11"
+    ),
+    "Immune / TME" = c(
+      "KLRC1" = "KLRC1", "GATA2-AS1" = "GATA2-AS1", "TNFSF12" = "TNFSF12",
+      "CD276" = "CD276", "CD47" = "CD47", "TMEM119" = "TMEM119",
+      "P2RY12" = "P2RY12", "CD163" = "CD163", "SPP1" = "SPP1"
+    )
   )
   
-  # Identify genes available after expression filtering
-  
-  available_genes <- intersect(
-    EMT_GENES,
-    rownames(logCPM)
+  gene_map <- do.call(
+    rbind,
+    lapply(names(gene_sets), function(category) {
+      data.frame(
+        Category = category,
+        Label = names(gene_sets[[category]]),
+        Gene = unname(gene_sets[[category]]),
+        stringsAsFactors = FALSE
+      )
+    })
   )
   
-  missing_genes <- setdiff(
-    EMT_GENES,
-    available_genes
-  )
+  # Genes missing after expression filtering
+  
+  missing_genes <- setdiff(unique(gene_map$Gene), rownames(logCPM))
   
   if (length(missing_genes) > 0) {
     warning(
       paste(
-        "EMT genes not found in expression matrix:",
+        "Genes not found in expression matrix (removed from figure):",
         paste(missing_genes, collapse = ", ")
       )
     )
   }
   
-  if (length(available_genes) > 0) {
-    
-    # Prepare expression data
-    
-    emt_data <- do.call(
-      rbind,
-      lapply(available_genes, function(gene) {
-        
-        data.frame(
-          Gene = gene,
-          Sample = colnames(logCPM),
-          Expression = as.numeric(logCPM[gene, ]),
-          Group = GROUP
-        )
-      })
-    )
-    
-    emt_data$Gene <- factor(
-      emt_data$Gene,
-      levels = available_genes
-    )
-    
-    # Wilcoxon test for each gene
-    
-    emt_results <- lapply(
-      available_genes,
-      function(gene) {
-        
-        gene_data <- emt_data[
-          emt_data$Gene == gene &
-            is.finite(emt_data$Expression),
-          ,
-          drop = FALSE
-        ]
-        
-        gene_data$Group <- droplevels(
-          factor(gene_data$Group)
-        )
-        
-        if (
-          nlevels(gene_data$Group) != 2 ||
-          any(table(gene_data$Group) < 2)
-        ) {
-          return(data.frame(
-            Gene = gene,
-            N_WT = NA,
-            N_MUT = NA,
-            Median_WT = NA,
-            Median_MUT = NA,
-            P_value = NA
-          ))
-        }
-        
-        test <- wilcox.test(
-          Expression ~ Group,
-          data = gene_data,
-          exact = FALSE
-        )
-        
-        data.frame(
-          Gene = gene,
-          N_WT = sum(
-            gene_data$Group ==
-              "DMG_H3.3_K27M_TP53wt"
-          ),
-          N_MUT = sum(
-            gene_data$Group ==
-              "DMG_H3.3_K27M_TP53mut"
-          ),
-          Median_WT = median(
-            gene_data$Expression[
-              gene_data$Group ==
-                "DMG_H3.3_K27M_TP53wt"
-            ]
-          ),
-          Median_MUT = median(
-            gene_data$Expression[
-              gene_data$Group ==
-                "DMG_H3.3_K27M_TP53mut"
-            ]
-          ),
-          P_value = test$p.value
-        )
+  gene_map <- gene_map[gene_map$Gene %in% rownames(logCPM), , drop = FALSE]
+  
+  # ---------------------------------------------------------------
+  # 2. Samples: keep only TP53 WT and MUT
+  # ---------------------------------------------------------------
+  
+  keep_samples <- colnames(logCPM)[GROUP %in% c(WT_LEVEL, MUT_LEVEL)]
+  group_vec    <- setNames(as.character(GROUP), colnames(logCPM))[keep_samples]
+  expr         <- logCPM[unique(gene_map$Gene), keep_samples, drop = FALSE]
+  
+  # ---------------------------------------------------------------
+  # 3. Wilcoxon test (WT vs MUT) once per unique gene, BH correction
+  # ---------------------------------------------------------------
+  
+  category_stats <- do.call(
+    rbind,
+    lapply(rownames(expr), function(gene) {
+      
+      values <- as.numeric(expr[gene, ])
+      ok     <- is.finite(values)
+      grp    <- factor(group_vec[ok], levels = c(WT_LEVEL, MUT_LEVEL))
+      values <- values[ok]
+      
+      if (any(table(grp) < 2)) {
+        p_value <- NA_real_
+      } else {
+        p_value <- wilcox.test(values ~ grp, exact = FALSE)$p.value
       }
+      
+      data.frame(
+        Gene = gene,
+        N_WT = sum(grp == WT_LEVEL),
+        N_MUT = sum(grp == MUT_LEVEL),
+        Median_WT = median(values[grp == WT_LEVEL]),
+        Median_MUT = median(values[grp == MUT_LEVEL]),
+        P_value = p_value
+      )
+    })
+  )
+  
+  category_stats$Adjusted_P_value <- p.adjust(category_stats$P_value, method = "BH")
+  
+  category_stats$Significance <- vapply(
+    category_stats$Adjusted_P_value,
+    significance_label,
+    character(1)
+  )
+  
+  write.table(
+    merge(gene_map, category_stats, by = "Gene", sort = FALSE),
+    file.path(OUTPUT_DIR, "Gene_categories_statistics.tsv"),
+    sep = "\t", quote = FALSE, row.names = FALSE
+  )
+  
+  # ---------------------------------------------------------------
+  # 4. Long format: z-score per gene (color), samples ordered by TP53
+  # ---------------------------------------------------------------
+  
+  z_limit <- 2.5
+  
+  z_expr <- t(scale(t(expr)))
+  z_expr[!is.finite(z_expr)] <- NA
+  z_expr <- pmax(pmin(z_expr, z_limit), -z_limit)
+  
+  ORDER_BY_GENE <- "TP53"   # samples sorted by this gene inside each group
+  
+  sample_order <- unlist(lapply(c(WT_LEVEL, MUT_LEVEL), function(g) {
+    samples_g <- keep_samples[group_vec == g]
+    if (ORDER_BY_GENE %in% rownames(expr)) {
+      samples_g[order(expr[ORDER_BY_GENE, samples_g], decreasing = TRUE)]
+    } else {
+      samples_g
+    }
+  }))
+  
+  panel_levels <- c(
+    paste0("TP53 WT (n=", sum(group_vec == WT_LEVEL), ")"),
+    paste0("TP53 MUT (n=", sum(group_vec == MUT_LEVEL), ")"),
+    "Wilcoxon\nWT vs MUT"
+  )
+  
+  label_levels <- rev(unique(gene_map$Label))
+  category_levels <- unique(gene_map$Category)
+  
+  heat_data <- do.call(
+    rbind,
+    lapply(seq_len(nrow(gene_map)), function(i) {
+      data.frame(
+        Category = gene_map$Category[i],
+        Label = gene_map$Label[i],
+        Sample = keep_samples,
+        Z = as.numeric(z_expr[gene_map$Gene[i], keep_samples]),
+        Panel = ifelse(group_vec[keep_samples] == WT_LEVEL,
+                       panel_levels[1], panel_levels[2]),
+        stringsAsFactors = FALSE
+      )
+    })
+  )
+  
+  sig_data <- merge(gene_map, category_stats, by = "Gene", sort = FALSE)
+  # The Wilcoxon panel gets 5 empty dummy columns so that it is wide enough;
+  # the text sits in the middle one (sig3)
+  
+  sig_levels <- paste0("sig", 1:5)
+  
+  sig_data <- do.call(
+    rbind,
+    lapply(sig_levels, function(s) {
+      data.frame(
+        Category = sig_data$Category,
+        Label = sig_data$Label,
+        Sample = s,
+        Z = NA_real_,
+        Panel = panel_levels[3],
+        Text = if (s == "sig3") {
+          paste0(
+            sig_data$Significance, "  ",
+            vapply(sig_data$Adjusted_P_value, format_p_value, character(1))
+          )
+        } else {
+          NA_character_
+        },
+        Significant = !is.na(sig_data$Adjusted_P_value) &
+          sig_data$Adjusted_P_value < 0.05,
+        stringsAsFactors = FALSE
+      )
+    })
+  )
+  
+  heat_data$Text <- NA_character_
+  heat_data$Significant <- NA
+  
+  plot_data <- rbind(heat_data, sig_data)
+  
+  plot_data$Category <- factor(plot_data$Category, levels = category_levels)
+  plot_data$Label    <- factor(plot_data$Label, levels = label_levels)
+  plot_data$Panel    <- factor(plot_data$Panel, levels = panel_levels)
+  plot_data$Sample   <- factor(plot_data$Sample, levels = c(sample_order, sig_levels))
+  
+  # ---------------------------------------------------------------
+  # 5. Figure (oncoprint style)
+  #    top: TP53 expression bars + group color band
+  #    main: heatmap, grey = average expression, red/blue = high/low
+  # ---------------------------------------------------------------
+  
+  sig_panel <- panel_levels[3]
+  
+  group_cols <- c(WT_LEVEL = "#4C9F70", MUT_LEVEL = "#D1495B")
+  if (exists("GROUP_COLORS") && all(c(WT_LEVEL, MUT_LEVEL) %in% names(GROUP_COLORS))) {
+    group_cols <- c(GROUP_COLORS[[WT_LEVEL]], GROUP_COLORS[[MUT_LEVEL]])
+  } else {
+    group_cols <- c("#4C9F70", "#D1495B")
+  }
+  names(group_cols) <- panel_levels[1:2]
+  
+  base_theme <- theme_minimal(base_size = 11) +
+    theme(
+      panel.grid = element_blank(),
+      axis.text.x = element_blank(),
+      axis.ticks = element_blank(),
+      panel.spacing.x = unit(0.5, "lines")
     )
-    
-    emt_results <- do.call(
-      rbind,
-      emt_results
-    )
-    
-    # Multiple testing correction across EMT genes
-    
-    emt_results$Adjusted_P_value <- p.adjust(
-      emt_results$P_value,
-      method = "BH"
-    )
-    
-    emt_results$Significance <- vapply(
-      emt_results$Adjusted_P_value,
-      significance_label,
-      character(1)
-    )
-    
-    write.table(
-      emt_results,
-      file.path(
-        OUTPUT_DIR,
-        "EMT_gene_statistics.tsv"
-      ),
-      sep = "\t",
-      quote = FALSE,
-      row.names = FALSE
-    )
-    
-    # Prepare significance annotations
-    
-    annotation_data <- lapply(
-      available_genes,
-      function(gene) {
-        
-        gene_values <- emt_data$Expression[
-          emt_data$Gene == gene
-        ]
-        
-        gene_values <- gene_values[
-          is.finite(gene_values)
-        ]
-        
-        y_max <- max(gene_values)
-        y_min <- min(gene_values)
-        y_range <- y_max - y_min
-        
-        if (y_range == 0) {
-          y_range <- max(abs(y_max), 1)
-        }
-        
-        result <- emt_results[
-          emt_results$Gene == gene,
-          ,
-          drop = FALSE
-        ]
-        
-        data.frame(
-          Gene = gene,
-          y = y_max + 0.15 * y_range,
-          label = result$Significance
-        )
-      }
-    )
-    
-    annotation_data <- do.call(
-      rbind,
-      annotation_data
-    )
-    
-    annotation_data$Gene <- factor(
-      annotation_data$Gene,
-      levels = available_genes
-    )
-    
-    # Plot: one panel per gene, WT vs MUT
-    
-    emt_plot <- ggplot(
-      emt_data,
+  
+  # --- Main heatmap
+  
+  heat_plot <- ggplot(plot_data, aes(x = Sample, y = Label)) +
+    geom_blank() +
+    geom_tile(
+      data = subset(plot_data, Panel != sig_panel),
+      aes(fill = Z),
+      color = "white",
+      linewidth = 0.6
+    ) +
+    geom_text(
+      data = subset(plot_data, Panel == sig_panel & !is.na(Text)),
       aes(
-        x = Group,
-        y = Expression,
-        fill = Group
+        label = Text,
+        fontface = ifelse(Significant, "bold", "plain"),
+        color = Significant
+      ),
+      size = 3,
+      lineheight = 0.85,
+      show.legend = FALSE
+    ) +
+    scale_color_manual(values = c("TRUE" = "black", "FALSE" = "grey45")) +
+    facet_grid(
+      Category ~ Panel,
+      scales = "free",
+      space = "free",
+      switch = "y",
+      labeller = labeller(Category = label_wrap_gen(width = 13))
+    ) +
+    scale_fill_gradient2(
+      low = "#2B5FA8",
+      mid = "grey90",
+      high = "#C8102E",
+      midpoint = 0,
+      limits = c(-z_limit, z_limit),
+      na.value = "grey90",
+      name = "Expression (z-score of log2-CPM)",
+      guide = guide_colorbar(
+        title.position = "top",
+        barwidth = unit(6, "cm"),
+        barheight = unit(0.4, "cm")
       )
     ) +
-      geom_boxplot(
-        width = 0.55,
-        outlier.shape = NA
-      ) +
-      geom_jitter(
-        width = 0.12,
-        size = 1.8,
-        color = "black",
-        alpha = 0.75,
-        show.legend = FALSE
-      ) +
-      facet_wrap(
-        ~ Gene,
-        scales = "free_y",
-        ncol = 3
-      ) +
-      geom_segment(
-        data = annotation_data,
-        aes(
-          x = 1,
-          xend = 2,
-          y = y,
-          yend = y
-        ),
-        inherit.aes = FALSE
-      ) +
-      geom_segment(
-        data = annotation_data,
-        aes(
-          x = 1,
-          xend = 1,
-          y = y - 0.04 * abs(y),
-          yend = y
-        ),
-        inherit.aes = FALSE
-      ) +
-      geom_segment(
-        data = annotation_data,
-        aes(
-          x = 2,
-          xend = 2,
-          y = y - 0.04 * abs(y),
-          yend = y
-        ),
-        inherit.aes = FALSE
-      ) +
-      geom_text(
-        data = annotation_data,
-        aes(
-          x = 1.5,
-          y = y + 0.04 * abs(y),
-          label = label
-        ),
-        inherit.aes = FALSE,
-        size = 5
-      ) +
-      scale_fill_manual(
-        values = GROUP_COLORS
-      ) +
-      scale_color_manual(
-        values = GROUP_COLORS
-      ) +
-      scale_y_continuous(
-        expand = expansion(
-          mult = c(0.05, 0.25)
-        )
-      ) +
-      labs(
-        title = "EMT gene expression in H3K27M gliomas",
-        subtitle = "TP53 WT vs MUT",
-        x = "TP53 subgroup",
-        y = "log2-CPM",
-        fill = "TP53 subgroup"
-      ) +
-      theme_bw() +
-      theme(
-        strip.text = element_text(
-          face = "bold",
-          size = 12
-        ),
-        axis.text.x = element_text(
-          angle = 20,
-          hjust = 1
-        )
-      )
-    
-    ggsave(
-      file.path(
-        FIG,
-        "molecular",
-        "EMT_gene_expression.png"
+    labs(x = NULL, y = NULL) +
+    base_theme +
+    theme(
+      axis.text.y = element_text(size = 11, color = "black"),
+      strip.placement = "outside",
+      strip.text.x = element_blank(),
+      strip.text.y.left = element_text(
+        angle = 0, hjust = 1, face = "bold", size = 11, lineheight = 0.9
       ),
-      emt_plot,
-      width = 12,
-      height = 8,
-      dpi = 300
+      strip.background = element_blank(),
+      panel.spacing.y = unit(0.9, "lines"),
+      legend.position = "bottom",
+      legend.title = element_text(size = 10)
     )
-  }
-
   
+  # --- Top bars: TP53 expression per sample (equivalent of the signature bars)
+  
+  top_data <- data.frame(
+    Sample = factor(c(sample_order, sig_levels), levels = c(sample_order, sig_levels)),
+    Value = c(
+      if (ORDER_BY_GENE %in% rownames(expr)) as.numeric(expr[ORDER_BY_GENE, sample_order])
+      else rep(NA_real_, length(sample_order)),
+      rep(0, length(sig_levels))
+    ),
+    Panel = factor(
+      c(ifelse(group_vec[sample_order] == WT_LEVEL, panel_levels[1], panel_levels[2]),
+        rep(sig_panel, length(sig_levels))),
+      levels = panel_levels
+    )
+  )
+  
+  top_plot <- ggplot(top_data, aes(x = Sample, y = Value)) +
+    geom_col(fill = "black", width = 0.75, na.rm = TRUE) +
+    facet_grid(. ~ Panel, scales = "free_x", space = "free_x") +
+    scale_y_continuous(
+      expand = expansion(mult = c(0, 0.08)),
+      breaks = scales::pretty_breaks(n = 3)
+    ) +
+    labs(x = NULL, y = paste0(ORDER_BY_GENE, "\nlog2-CPM")) +
+    base_theme +
+    theme(
+      strip.text.x = element_text(face = "bold", size = 12),
+      strip.background = element_blank(),
+      axis.title.y = element_text(angle = 0, vjust = 0.5, hjust = 1, size = 11),
+      axis.text.y = element_text(size = 8, color = "grey30"),
+      axis.line.y = element_line(color = "grey40", linewidth = 0.3)
+    )
+  
+  # --- Group color band between bars and heatmap
+  
+  band_data <- subset(top_data, Panel != sig_panel)
+  
+  band_plot <- ggplot(band_data, aes(x = Sample, y = 1, fill = Panel)) +
+    geom_tile(color = "white", linewidth = 0.6, height = 1) +
+    facet_grid(. ~ Panel, scales = "free_x", space = "free_x") +
+    scale_fill_manual(values = group_cols, guide = "none") +
+    labs(x = NULL, y = NULL) +
+    base_theme +
+    theme(
+      strip.text = element_blank(),
+      axis.text.y = element_blank(),
+      legend.position = "none"
+    )
+  
+  # The Wilcoxon panel is absent from band_data: keep the same facet widths
+  # by padding with empty columns
+  
+  band_pad <- data.frame(
+    Sample = factor(sig_levels, levels = c(sample_order, sig_levels)),
+    Panel = factor(sig_panel, levels = panel_levels)
+  )
+  
+  band_plot <- band_plot +
+    geom_blank(data = transform(band_pad, y = 1), aes(x = Sample, y = y), inherit.aes = FALSE)
+  
+  gene_categories_plot <- top_plot / band_plot / heat_plot +
+    plot_layout(heights = c(1.1, 0.1, 20), guides = "collect") +
+    plot_annotation(
+      title = "Gene expression by functional category in H3K27M gliomas",
+      subtitle = "TP53 WT vs MUT (Wilcoxon test, BH-adjusted p-values)",
+      theme = theme(plot.title = element_text(face = "bold", size = 14))
+    ) &
+    theme(legend.position = "bottom")
+  
+  ggsave(
+    file.path(FIG, "molecular", "Gene_categories_figure.png"),
+    gene_categories_plot,
+    width = 13,
+    height = 16,
+    dpi = 300
+  )
+  
+  
+  # ============================================================
   # 16. DIFFERENTIAL EXPRESSION AND VOLCANO PLOT
-
+  # ============================================================
+  
   # Define TP53 groups explicitly
   
   GROUP_SHORT <- factor(
@@ -1498,7 +1617,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   # Fit linear model on normalized log2-CPM
   
   fit <- limma::lmFit(
-    logCPM,
+    logCPM[selected_genes, , drop = FALSE],
     design
   )
   
@@ -1685,6 +1804,290 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     nrow(significant_genes)
   )
   
+  
+  # --------------------------------------------------
+  # 17. EXPLORATORY VARIABILITY VS EXPRESSION DIFFERENCE
+  # --------------------------------------------------
+  
+  # Select the 100 most variable genes
+  
+  gene_variances <- apply(logCPM, 1, var, na.rm = TRUE)
+  
+  selected_genes <- names(
+    sort(gene_variances, decreasing = TRUE)
+  )[seq_len(min(TOP_GENES, length(gene_variances)))]
+  
+  mvg_matrix <- logCPM[
+    selected_genes,
+    ,
+    drop = FALSE
+  ]
+  
+  # --------------------------------------------------
+  # GROUP COMPARISON
+  # --------------------------------------------------
+  
+  group_vector <- as.character(GROUP)
+  
+  WT_samples <- which(
+    group_vector == "DMG_H3.3_K27M_TP53wt"
+  )
+  
+  MUT_samples <- which(
+    group_vector == "DMG_H3.3_K27M_TP53mut"
+  )
+  
+  if (length(WT_samples) == 0 || length(MUT_samples) == 0) {
+    stop("TP53 WT or MUT samples could not be identified.")
+  }
+  
+  # Mean expression in each group
+  
+  mean_WT <- rowMeans(
+    mvg_matrix[, WT_samples, drop = FALSE],
+    na.rm = TRUE
+  )
+  
+  mean_MUT <- rowMeans(
+    mvg_matrix[, MUT_samples, drop = FALSE],
+    na.rm = TRUE
+  )
+  
+  # Difference in mean expression: MUT - WT
+  
+  expression_difference <- mean_MUT - mean_WT
+  
+  # --------------------------------------------------
+  # BUILD RESULTS TABLE
+  # --------------------------------------------------
+  
+  variability_results <- data.frame(
+    Gene = selected_genes,
+    Mean_WT = mean_WT[selected_genes],
+    Mean_MUT = mean_MUT[selected_genes],
+    Difference_log2CPM = expression_difference[selected_genes],
+    Variance_log2CPM = gene_variances[selected_genes],
+    stringsAsFactors = FALSE
+  )
+  
+  # Expression tendency
+  
+  # Expression tendency – WT perspective
+  
+  variability_results$Expression_tendency_WT <- ifelse(
+    variability_results$Difference_log2CPM < 0,
+    "Higher in WT",
+    ifelse(
+      variability_results$Difference_log2CPM > 0,
+      "Lower in WT",
+      "Equal expression"
+    )
+  )
+  
+  # Expression tendency – MUT perspective
+  
+  variability_results$Expression_tendency_MUT <- ifelse(
+    variability_results$Difference_log2CPM > 0,
+    "Higher in MUT",
+    ifelse(
+      variability_results$Difference_log2CPM < 0,
+      "Lower in MUT",
+      "Equal expression"
+    )
+  )
+  
+  # Order by global variability
+  
+  variability_results <- variability_results[
+    order(
+      variability_results$Variance_log2CPM,
+      decreasing = TRUE
+    ),
+  ]
+  
+  # Save results
+  
+  write.table(
+    variability_results,
+    file.path(
+      OUTPUT_DIR,
+      "top_100_MVGs_expression_variability.tsv"
+    ),
+    sep = "\t",
+    quote = FALSE,
+    row.names = FALSE
+  )
+  
+  # --------------------------------------------------
+  # SELECT GENES TO LABEL
+  # --------------------------------------------------
+  
+  # Label the 10 genes showing the largest absolute
+  # expression differences between groups
+  
+  labels_to_display <- variability_results[
+    order(
+      abs(variability_results$Difference_log2CPM),
+      decreasing = TRUE
+    ),
+  ]
+  
+  labels_to_display <- head(
+    labels_to_display,
+    10
+  )
+  
+  # --------------------------------------------------
+  # VARIABILITY VS EXPRESSION DIFFERENCE PLOTS
+  # --------------------------------------------------
+  
+  # --------------------------------------------------
+  # WT PERSPECTIVE
+  # --------------------------------------------------
+  
+  variability_plot_WT <- ggplot(
+    variability_results,
+    aes(
+      x = Difference_log2CPM,
+      y = Variance_log2CPM,
+      color = Expression_tendency_WT
+    )
+  ) +
+    
+    geom_point(
+      size = 2.5,
+      alpha = 0.8
+    ) +
+    
+    geom_vline(
+      xintercept = 0,
+      linetype = "dashed",
+      color = "black",
+      alpha = 0.6
+    ) +
+    
+    ggrepel::geom_text_repel(
+      aes(label = Gene),
+      size = 2.5,
+      max.overlaps = Inf,
+      box.padding = 0.35,
+      point.padding = 0.2,
+      force = 2,
+      show.legend = FALSE,
+      seed = 42
+    ) +
+    
+    scale_color_manual(
+      values = c(
+        "Higher in WT" = "#377EB8",
+        "Lower in WT" = "#E41A1C",
+        "Equal expression" = "grey70"
+      )
+    ) +
+    
+    scale_y_log10() +
+    
+    theme_bw() +
+    
+    labs(
+      title = "Expression variability – WT perspective",
+      subtitle = paste(
+        "Top", nrow(variability_results),
+        "most variable genes across all samples"
+      ),
+      x = "Mean expression difference (WT - MUT, log2-CPM)",
+      y = "Global expression variance (log scale)",
+      color = "Expression tendency"
+    )
+  
+  
+  # --------------------------------------------------
+  # MUT PERSPECTIVE
+  # --------------------------------------------------
+  
+  variability_plot_MUT <- ggplot(
+    variability_results,
+    aes(
+      x = -Difference_log2CPM,
+      y = Variance_log2CPM,
+      color = Expression_tendency_MUT
+    )
+  ) +
+    
+    geom_point(
+      size = 2.5,
+      alpha = 0.8
+    ) +
+    
+    geom_vline(
+      xintercept = 0,
+      linetype = "dashed",
+      color = "black",
+      alpha = 0.6
+    ) +
+    
+    ggrepel::geom_text_repel(
+      aes(label = Gene),
+      size = 2.5,
+      max.overlaps = Inf,
+      box.padding = 0.35,
+      point.padding = 0.2,
+      force = 2,
+      show.legend = FALSE,
+      seed = 42
+    ) +
+    
+    scale_color_manual(
+      values = c(
+        "Higher in MUT" = "#E41A1C",
+        "Lower in MUT" = "#377EB8",
+        "Equal expression" = "grey70"
+      )
+    ) +
+    
+    scale_y_log10() +
+    
+    theme_bw() +
+    
+    labs(
+      title = "Expression variability – MUT perspective",
+      subtitle = paste(
+        "Top", nrow(variability_results),
+        "most variable genes across all samples"
+      ),
+      x = "Mean expression difference (MUT - WT, log2-CPM)",
+      y = "Global expression variance (log scale)",
+      color = "Expression tendency"
+    )
+  
+  
+  # --------------------------------------------------
+  # SAVE PLOTS
+  # --------------------------------------------------
+  
+  ggsave(
+    file.path(
+      FIG,
+      "groups",
+      "variability_expression_difference_WT.png"
+    ),
+    variability_plot_WT,
+    width = 14,
+    height = 10,
+    dpi = 300
+  )
+  
+  ggsave(
+    file.path(
+      FIG,
+      "groups",
+      "variability_expression_difference_MUT.png"
+    ),
+    variability_plot_MUT,
+    width = 14,
+    height = 10,
+    dpi = 300
+  )
   
   # 17. SIGNIFICANCE RESULTS
   
