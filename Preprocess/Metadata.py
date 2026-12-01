@@ -4,6 +4,7 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
+from scipy import stats
 
 
 def metadata_check(DATA_DIR):
@@ -243,7 +244,217 @@ def metadata_check(DATA_DIR):
             OUT / "mutation_by_group.tsv", sep="\t", index=False
         )
 
-    # 10. GENERIC FIGURE FUNCTIONS
+    # 10. STATISTICAL TESTS: TP53wt vs TP53mut
+
+    # Only the two H3.3 K27M TP53 groups are compared.
+    # Missing observations are excluded from each individual test.
+    GROUP_ORDER = [
+        "DMG_H3.3_K27M_TP53wt",
+        "DMG_H3.3_K27M_TP53mut"
+    ]
+    N_PERMUTATIONS = 20000
+    RNG = np.random.default_rng(42)
+
+    def bh_adjust(pvalues):
+        """Benjamini-Hochberg FDR correction; preserves NaN values."""
+        pvalues = np.asarray(pvalues, dtype=float)
+        adjusted = np.full(pvalues.shape, np.nan)
+        valid = np.isfinite(pvalues)
+
+        if not valid.any():
+            return adjusted
+
+        p = pvalues[valid]
+        order = np.argsort(p)
+        ranked = p[order]
+        m = len(ranked)
+
+        q = ranked * m / np.arange(1, m + 1)
+        q = np.minimum.accumulate(q[::-1])[::-1]
+        q = np.clip(q, 0, 1)
+
+        restored = np.empty(m)
+        restored[order] = q
+        adjusted[valid] = restored
+        return adjusted
+
+    def significance_label(p):
+        if not np.isfinite(p):
+            return "not tested"
+        if p < 0.001:
+            return "***"
+        if p < 0.01:
+            return "**"
+        if p < 0.05:
+            return "*"
+        return "ns"
+
+    def format_pvalue(p):
+        if not np.isfinite(p):
+            return "p = NA"
+        if p < 0.001:
+            return f"p = {p:.2e}"
+        return f"p = {p:.4f}"
+
+    def categorical_test(table):
+        """
+        Test association in a 2 x K contingency table.
+        Fisher exact is used for 2 x 2 tables with small expected counts.
+        Sparse 2 x K tables use a fixed-margin Monte Carlo chi-square test.
+        """
+        table = np.asarray(table, dtype=int)
+
+        if table.shape[0] != 2 or table.shape[1] < 2:
+            return np.nan, "not_testable"
+
+        if np.any(table.sum(axis=0) == 0) or np.any(table.sum(axis=1) == 0):
+            return np.nan, "not_testable"
+
+        try:
+            chi2, asymptotic_p, dof, expected = stats.chi2_contingency(
+                table, correction=False
+            )
+        except ValueError:
+            return np.nan, "not_testable"
+
+        if table.shape == (2, 2) and np.any(expected < 5):
+            _, p = stats.fisher_exact(table)
+            return float(p), "Fisher_exact"
+
+        if np.any(expected < 5):
+            # Monte Carlo sampling of tables with the observed fixed margins.
+            observed_stat = chi2
+            row_totals = table.sum(axis=1)
+            col_totals = table.sum(axis=0)
+            simulated = stats.random_table.rvs(
+                row_totals, col_totals,
+                size=N_PERMUTATIONS,
+                random_state=RNG
+            )
+            simulated = np.asarray(simulated)
+            expected_array = (
+                row_totals[:, None] * col_totals[None, :]
+                / table.sum()
+            )
+            simulated_stats = np.sum(
+                (simulated - expected_array) ** 2 / expected_array,
+                axis=(1, 2)
+            )
+            p = (np.count_nonzero(simulated_stats >= observed_stat) + 1) / (
+                N_PERMUTATIONS + 1
+            )
+            return float(p), "Monte_Carlo_chi_square"
+
+        return float(asymptotic_p), "Chi_square"
+
+    statistical_results = []
+
+    def add_numeric_test(data, variable):
+        if GROUP not in data.columns or variable not in data.columns:
+            return
+
+        subset = data[[GROUP, variable]].dropna()
+        subset = subset[subset[GROUP].isin(GROUP_ORDER)]
+
+        if subset[GROUP].nunique() != 2:
+            return
+
+        wt = subset.loc[subset[GROUP] == GROUP_ORDER[0], variable].astype(float)
+        mut = subset.loc[subset[GROUP] == GROUP_ORDER[1], variable].astype(float)
+
+        if len(wt) < 2 or len(mut) < 2:
+            p = np.nan
+            test = "not_testable"
+        else:
+            result = stats.mannwhitneyu(
+                wt, mut, alternative="two-sided", method="auto"
+            )
+            p = float(result.pvalue)
+            test = "Mann_Whitney_U"
+
+        statistical_results.append({
+            "variable": variable,
+            "variable_type": "numeric",
+            "test": test,
+            "n_TP53wt": len(wt),
+            "n_TP53mut": len(mut),
+            "p_value": p
+        })
+
+    def add_categorical_test(data, variable):
+        if GROUP not in data.columns or variable not in data.columns:
+            return
+
+        subset = data[[GROUP, variable]].dropna()
+        subset = subset[subset[GROUP].isin(GROUP_ORDER)]
+
+        if subset[GROUP].nunique() != 2:
+            return
+
+        # Do not include unobserved categories; preserve observed category labels.
+        categories = sorted(subset[variable].astype(str).unique())
+        if len(categories) < 2:
+            return
+
+        table = pd.crosstab(
+            pd.Categorical(subset[GROUP], categories=GROUP_ORDER),
+            subset[variable].astype(str)
+        ).reindex(index=GROUP_ORDER, columns=categories, fill_value=0)
+
+        p, test = categorical_test(table.to_numpy())
+
+        statistical_results.append({
+            "variable": variable,
+            "variable_type": "categorical",
+            "test": test,
+            "n_TP53wt": int(table.loc[GROUP_ORDER[0]].sum()),
+            "n_TP53mut": int(table.loc[GROUP_ORDER[1]].sum()),
+            "categories": ";".join(categories),
+            "p_value": p
+        })
+
+    if GROUP in metadata.columns:
+        for col in numeric_cols:
+            add_numeric_test(metadata, col)
+
+        categorical_test_cols = list(dict.fromkeys(
+            CLINICAL + EXPERIMENTAL + STATUS + mutation_cols
+        ))
+        for col in categorical_test_cols:
+            if col in metadata.columns:
+                add_categorical_test(metadata, col)
+
+    stats_df = pd.DataFrame(statistical_results)
+
+    if not stats_df.empty:
+        stats_df["p_adjusted"] = bh_adjust(stats_df["p_value"])
+        stats_df["significance"] = stats_df["p_adjusted"].apply(
+            significance_label
+        )
+        stats_df.to_csv(
+            OUT / "statistical_tests_TP53_groups.tsv",
+            sep="\t", index=False
+        )
+    else:
+        stats_df = pd.DataFrame(columns=[
+            "variable", "variable_type", "test",
+            "n_TP53wt", "n_TP53mut", "p_value",
+            "p_adjusted", "significance"
+        ])
+        stats_df.to_csv(
+            OUT / "statistical_tests_TP53_groups.tsv",
+            sep="\t", index=False
+        )
+
+    def get_test_result(variable):
+        if stats_df.empty:
+            return None
+        result = stats_df.loc[stats_df["variable"] == variable]
+        if result.empty:
+            return None
+        return result.iloc[0]
+
+    # 11. GENERIC FIGURE FUNCTIONS
 
     def bar_plot(data, columns, folder):
         for col in columns:
@@ -271,6 +482,7 @@ def metadata_check(DATA_DIR):
             if x.empty:
                 continue
 
+            # Keep the overall distribution histogram.
             plt.figure(figsize=(7, 4))
             plt.hist(x, bins="auto", edgecolor="black")
             plt.title(f"Distribution of {col}")
@@ -280,6 +492,55 @@ def metadata_check(DATA_DIR):
             plt.savefig(folder / f"{col}.png", dpi=300)
             plt.close()
 
+            # Add a group-wise boxplot with the adjusted p-value.
+            if GROUP in data.columns:
+                plot_data = data[[GROUP, col]].dropna()
+                plot_data = plot_data[plot_data[GROUP].isin(GROUP_ORDER)]
+
+                if (
+                    len(plot_data) > 0
+                    and plot_data[GROUP].nunique() == 2
+                ):
+                    values = [
+                        plot_data.loc[plot_data[GROUP] == group, col].astype(float)
+                        for group in GROUP_ORDER
+                    ]
+
+                    fig, ax = plt.subplots(figsize=(7, 5))
+                    ax.boxplot(
+                        values,
+                        tick_labels=["TP53wt", "TP53mut"],
+                        showfliers=True
+                    )
+                    # Overlay individual observations to show the small sample size.
+                    for i, group_values in enumerate(values, start=1):
+                        jitter = RNG.normal(0, 0.045, len(group_values))
+                        ax.scatter(
+                            np.full(len(group_values), i) + jitter,
+                            group_values,
+                            alpha=0.75,
+                            s=28
+                        )
+
+                    result = get_test_result(col)
+                    if result is not None:
+                        p = result.get("p_adjusted", np.nan)
+                        label = (
+                            f"{significance_label(p)}  "
+                            f"{format_pvalue(p)} (FDR)"
+                        )
+                        ax.set_title(f"{col} by TP53 group\n{label}")
+                    else:
+                        ax.set_title(f"{col} by TP53 group")
+
+                    ax.set_ylabel(col)
+                    ax.set_xlabel("TP53 group")
+                    plt.tight_layout()
+                    plt.savefig(
+                        folder / f"{col}_by_TP53_group.png", dpi=300
+                    )
+                    plt.close()
+
     def grouped_plot(data, columns, folder):
         if GROUP not in data.columns:
             return
@@ -288,18 +549,38 @@ def metadata_check(DATA_DIR):
             if col not in data.columns:
                 continue
 
+            plot_data = data[[GROUP, col]].copy()
+            plot_data = plot_data[plot_data[GROUP].isin(GROUP_ORDER)]
+            plot_data[col] = plot_data[col].fillna("Missing").astype(str)
+
+            if plot_data.empty or plot_data[GROUP].nunique() != 2:
+                continue
+
             table = pd.crosstab(
-                data[GROUP], data[col].fillna("Missing"), normalize="index"
+                plot_data[GROUP], plot_data[col], normalize="index"
             ) * 100
+            table = table.reindex(GROUP_ORDER)
 
             if table.empty:
                 continue
 
             ax = table.plot.bar(stacked=True, figsize=(8, 5))
-            ax.set_title(f"{col} by DMG subgroup")
+            result = get_test_result(col)
+
+            if result is not None:
+                p = result.get("p_adjusted", np.nan)
+                label = (
+                    f"{significance_label(p)}  "
+                    f"{format_pvalue(p)} (FDR)"
+                )
+                ax.set_title(f"{col} by TP53 group\n{label}")
+            else:
+                ax.set_title(f"{col} by TP53 group")
+
             ax.set_ylabel("Percentage of samples")
+            ax.set_xlabel("")
+            ax.set_xticklabels(["TP53wt", "TP53mut"], rotation=0)
             ax.legend(title=col, bbox_to_anchor=(1.02, 1))
-            plt.xticks(rotation=20)
             plt.tight_layout()
             plt.savefig(folder / f"{col}_by_group.png", dpi=300)
             plt.close()
@@ -339,7 +620,7 @@ def metadata_check(DATA_DIR):
         plt.savefig(folder / "mutation_heatmap.png", dpi=300)
         plt.close()
 
-    # 11. FIGURES
+    # 12. FIGURES
 
     bar_plot(metadata, CLINICAL, FIG / "clinical")
     numeric_plot(metadata, ["age"], FIG / "clinical")
@@ -352,25 +633,46 @@ def metadata_check(DATA_DIR):
 
     grouped_plot(metadata, CLINICAL, FIG / "groups")
     grouped_plot(metadata, EXPERIMENTAL, FIG / "groups")
+    grouped_plot(metadata, STATUS, FIG / "groups")
 
+    # Mutation-frequency plot with adjusted p-values for each gene.
     if not mutation_df.empty:
         plot_data = mutation_df[mutation_df["MUT"] > 0].sort_values(
             "MUT_percentage"
         )
 
         if not plot_data.empty:
-            ax = plot_data.plot.barh(
-                x="gene", y="MUT_percentage", legend=False,
-                figsize=(8, max(4, len(plot_data) * 0.3))
+            fig, ax = plt.subplots(
+                figsize=(9, max(4, len(plot_data) * 0.3))
             )
+            ax.barh(plot_data["gene"], plot_data["MUT_percentage"])
             ax.set_xlabel("MUT among non-missing annotations (%)")
             ax.set_ylabel("Gene")
             ax.set_title("Mutation frequency")
+
+            # Add FDR annotations to the right of each gene's frequency bar.
+            max_value = max(100, plot_data["MUT_percentage"].max())
+            ax.set_xlim(0, max_value * 1.35)
+
+            for y, gene in enumerate(plot_data["gene"]):
+                result = get_test_result(gene)
+                if result is not None:
+                    p = result.get("p_adjusted", np.nan)
+                    ax.text(
+                        plot_data.iloc[y]["MUT_percentage"] + 1,
+                        y,
+                        f"{significance_label(p)}  {format_pvalue(p)} FDR",
+                        va="center",
+                        fontsize=7
+                    )
+
             plt.tight_layout()
-            plt.savefig(FIG / "molecular" / "mutation_frequency.png", dpi=300)
+            plt.savefig(
+                FIG / "molecular" / "mutation_frequency.png", dpi=300
+            )
             plt.close()
 
-    # 12. SUMMARY REPORT
+    # 13. SUMMARY REPORT
 
     with open(OUT / "metadata_qc_report.txt", "w") as report:
         report.write("METADATA QC REPORT\n")
@@ -381,6 +683,24 @@ def metadata_check(DATA_DIR):
         report.write(f"Mutation columns: {len(mutation_cols)}\n")
         report.write(f"Numerical variables: {len(numeric_cols)}\n")
         report.write(f"Categorical variables: {len(categorical_cols)}\n")
+        report.write("\nSTATISTICAL TESTS\n")
+        report.write("Groups: TP53wt vs TP53mut\n")
+        report.write("Numeric variables: two-sided Mann-Whitney U test\n")
+        report.write(
+            "Categorical variables: Fisher exact (2x2 sparse), "
+            "Monte Carlo chi-square (sparse 2xK), or chi-square\n"
+        )
+        report.write(
+            "Multiple testing correction: Benjamini-Hochberg FDR\n"
+        )
+        report.write(
+            f"Number of tests: {len(stats_df)}\n"
+        )
+        if not stats_df.empty:
+            report.write(
+                "Significant after FDR (adjusted p < 0.05): "
+                f"{(stats_df['p_adjusted'] < 0.05).sum()}\n"
+            )
 
     print("Metadata QC completed.")
     print(f"Results: {OUT.resolve()}")
