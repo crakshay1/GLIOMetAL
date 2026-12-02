@@ -34,8 +34,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   GROUP_COLUMN <- "DMG_subgroup"
   TOP_GENES <- 100
   
-  # Variables to explore in PCA.
-  # Only variables actually present in metadata are used.
+  # Metadata variables used for PCA coloring if present
   
   PCA_CATEGORICAL_VARIABLES <- c(
     "Sexe",
@@ -60,14 +59,13 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     "vaf_h3_K27M"
   )
   
-  # Group colors
   GROUP_COLORS <- c(
     "DMG_H3.3_K27M_TP53wt" = "#377EB8",
     "DMG_H3.3_K27M_TP53mut" = "#E41A1C"
   )
   
   
-  # 1. SIGNIFICANCE FUNCTIONS
+  # SIGNIFICANCE FUNCTIONS
   
   significance_label <- function(p) {
     if (is.na(p)) return("NA")
@@ -188,7 +186,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   significance_results <- list()
   
   
-  # 2. LOAD DATA
+  # LOAD DATA
   
   logCPM <- read.delim(
     LOGCPM_FILE,
@@ -254,7 +252,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   ]
   
   
-  # 3. SAMPLE STATISTICS
+  # SAMPLE STATISTICS
   
   detected <- colSums(logCPM > 1)
   
@@ -304,7 +302,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   
-  # 4. GENE STATISTICS
+  # GENE STATISTICS
   
   gene_stats <- data.frame(
     Gene = rownames(logCPM),
@@ -347,7 +345,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   
-  # 5. SAMPLE CORRELATION
+  # SAMPLE CORRELATION
   
   sample_cor <- cor(
     logCPM,
@@ -390,7 +388,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   dev.off()
   
   
-  # 6. PCA
+  # PCA
   
   gene_variances <- apply(logCPM, 1, var)
   selected_genes <- names(
@@ -475,7 +473,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   
-  # 7. PCA BY CLINICAL AND MOLECULAR METADATA
+  # PCA COLORED BY METADATA
   
   pca_variables <- intersect(
     c(
@@ -495,7 +493,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     
     pca_coordinates$Metadata <- values
     
-    # Numeric variables: continuous color scale
+    # Numeric variables use a continuous scale
     
     if (variable %in% PCA_NUMERIC_VARIABLES) {
       
@@ -543,7 +541,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       
     } else {
       
-      # Categorical variables: discrete color scale
+      # Categorical variables use a discrete scale
       
       pca_coordinates$Metadata <- factor(
         pca_coordinates$Metadata
@@ -597,7 +595,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   }
   
   
-  # 8. SAMPLE DENDROGRAM WITH TP53 SUBGROUP ANNOTATION
+  # SAMPLE DENDROGRAM
   
   hc <- hclust(
     as.dist(1 - sample_cor),
@@ -665,10 +663,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   dev.off()
   
   
-  # 9. EXPRESSION DISTRIBUTION BY DMG SUBGROUP
+  # EXPRESSION DISTRIBUTION BY SUBGROUP
   
-  # One median log2-CPM value per sample.
-  # Samples are the independent observations.
+  # One median value per sample
   
   expression_sample <- data.frame(
     Sample = colnames(logCPM),
@@ -733,7 +730,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   
-  # 10. EXPRESSION DENSITY
+  # EXPRESSION DENSITY
   
   expression_df <- data.frame(
     Expression = as.vector(logCPM),
@@ -780,7 +777,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   
-  # 11. MEAN-VARIANCE PLOT
+  # MEAN VARIANCE PLOT
   
   mean_variance <- ggplot(
     gene_stats,
@@ -814,7 +811,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   
-  # 12. DETECTED GENES BY GROUP
+  # DETECTED GENES BY GROUP
   
   detection_plot <- ggplot(
     sample_stats,
@@ -865,7 +862,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   
-  # 13. AGE BY DMG SUBGROUP
+  # AGE BY SUBGROUP
   
   if ("age" %in% names(metadata)) {
     
@@ -926,12 +923,10 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   }
   
   
-  # 14. H3 K27M VAF
+  # H3 K27M VAF
   if ("vaf_h3_K27M" %in% names(metadata)) {
     
-    # --------------------------------------------------
     # VAF DATA
-    # --------------------------------------------------
     
     vaf_data <- data.frame(
       VAF = suppressWarnings(
@@ -942,12 +937,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       Name = as.character(metadata$sample)
     )
     
-    # Remove non-finite VAF values from outlier detection
     vaf_data$Outlier <- FALSE
     
-    # --------------------------------------------------
     # OUTLIER DETECTION
-    # --------------------------------------------------
     
     vaf_data$Outlier <- FALSE
     
@@ -972,7 +964,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       lower_outliers <- values[values < lower_whisker]
       upper_outliers <- values[values > upper_whisker]
       
-      # Identify every value outside the box
+      # Every value outside the box is flagged
       lower_box <- box_stats$stats[2]
       upper_box <- box_stats$stats[4]
       
@@ -991,9 +983,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       )
     }
     
-    # --------------------------------------------------
     # OUTLIER TABLE
-    # --------------------------------------------------
     
     vaf_outliers <- vaf_data[
       vaf_data$Outlier &
@@ -1014,9 +1004,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       )
     }
     
-    # --------------------------------------------------
     # POINT POSITIONS
-    # --------------------------------------------------
     
     set.seed(123)
     
@@ -1031,9 +1019,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       match(vaf_outliers$Name, vaf_data$Name)
     ]
     
-    # --------------------------------------------------
     # VAF BOXPLOT
-    # --------------------------------------------------
     
     vaf_plot <- ggplot() +
       
@@ -1104,9 +1090,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
         y = "VAF"
       )
     
-    # --------------------------------------------------
     # SIGNIFICANCE TEST
-    # --------------------------------------------------
     
     vaf_result <- add_significance(
       vaf_plot,
@@ -1121,9 +1105,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
         vaf_result$result
     }
     
-    # --------------------------------------------------
     # SAVE VAF BOXPLOT
-    # --------------------------------------------------
     
     ggsave(
       file.path(
@@ -1137,9 +1119,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       dpi = 300
     )
     
-    # --------------------------------------------------
-    # VAF VS PC1
-    # --------------------------------------------------
+    # VAF VERSUS PC1
     
     vaf_pc1 <- ggplot(
       vaf_data,
@@ -1187,12 +1167,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   
   
   
-  # 16. GENE CATEGORIES FIGURE (oncoprint-style heatmap, TP53 WT vs MUT)
-  #
-  # Reuses objects already defined in the main script:
-  #   logCPM, GROUP, GROUP_COLORS, OUTPUT_DIR, FIG,
-  #   significance_label(), format_p_value()
-  # Requires: ggplot2, patchwork
+  # GENE CATEGORIES FIGURE
   
   library(ggplot2)
   library(patchwork)
@@ -1200,7 +1175,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   WT_LEVEL  <- "DMG_H3.3_K27M_TP53wt"
   MUT_LEVEL <- "DMG_H3.3_K27M_TP53mut"
   
-  # Fallbacks if the helper functions are not in the session
+  # Fallbacks if helper functions are missing
   
   if (!exists("significance_label")) {
     significance_label <- function(p) {
@@ -1221,11 +1196,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     }
   }
   
-  # ---------------------------------------------------------------
-  # 1. Categories and genes (order = order of display, top to bottom)
-  #    Genes = official symbol used to match rownames(logCPM);
-  #    label = text displayed on the figure
-  # ---------------------------------------------------------------
+  # Gene sets in display order with label as name and symbol as value
   
   gene_sets <- list(
     "p53 Activation" = c(
@@ -1296,17 +1267,13 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   
   gene_map <- gene_map[gene_map$Gene %in% rownames(logCPM), , drop = FALSE]
   
-  # ---------------------------------------------------------------
-  # 2. Samples: keep only TP53 WT and MUT
-  # ---------------------------------------------------------------
+  # Keep only TP53 WT and MUT samples
   
   keep_samples <- colnames(logCPM)[GROUP %in% c(WT_LEVEL, MUT_LEVEL)]
   group_vec    <- setNames(as.character(GROUP), colnames(logCPM))[keep_samples]
   expr         <- logCPM[unique(gene_map$Gene), keep_samples, drop = FALSE]
   
-  # ---------------------------------------------------------------
-  # 3. Wilcoxon test (WT vs MUT) once per unique gene, BH correction
-  # ---------------------------------------------------------------
+  # Wilcoxon test per gene with BH correction
   
   category_stats <- do.call(
     rbind,
@@ -1348,9 +1315,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     sep = "\t", quote = FALSE, row.names = FALSE
   )
   
-  # ---------------------------------------------------------------
-  # 4. Long format: z-score per gene (color), samples ordered by TP53
-  # ---------------------------------------------------------------
+  # Long format with z-score per gene
   
   z_limit <- 2.5
   
@@ -1394,8 +1359,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   sig_data <- merge(gene_map, category_stats, by = "Gene", sort = FALSE)
-  # The Wilcoxon panel gets 5 empty dummy columns so that it is wide enough;
-  # the text sits in the middle one (sig3)
+  # The Wilcoxon panel gets 5 empty dummy columns for width with the text in sig3
   
   sig_levels <- paste0("sig", 1:5)
   
@@ -1433,11 +1397,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   plot_data$Panel    <- factor(plot_data$Panel, levels = panel_levels)
   plot_data$Sample   <- factor(plot_data$Sample, levels = c(sample_order, sig_levels))
   
-  # ---------------------------------------------------------------
-  # 5. Figure (oncoprint style)
-  #    top: TP53 expression bars + group color band
-  #    main: heatmap, grey = average expression, red/blue = high/low
-  # ---------------------------------------------------------------
+  # Oncoprint style figure
   
   sig_panel <- panel_levels[3]
   
@@ -1457,7 +1417,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       panel.spacing.x = unit(0.5, "lines")
     )
   
-  # --- Main heatmap
+  # Main heatmap
   
   heat_plot <- ggplot(plot_data, aes(x = Sample, y = Label)) +
     geom_blank() +
@@ -1515,7 +1475,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       legend.title = element_text(size = 10)
     )
   
-  # --- Top bars: TP53 expression per sample (equivalent of the signature bars)
+  # Top bars with TP53 expression per sample
   
   top_data <- data.frame(
     Sample = factor(c(sample_order, sig_levels), levels = c(sample_order, sig_levels)),
@@ -1548,7 +1508,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       axis.line.y = element_line(color = "grey40", linewidth = 0.3)
     )
   
-  # --- Group color band between bars and heatmap
+  # Group color band
   
   band_data <- subset(top_data, Panel != sig_panel)
   
@@ -1564,8 +1524,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       legend.position = "none"
     )
   
-  # The Wilcoxon panel is absent from band_data: keep the same facet widths
-  # by padding with empty columns
+  # Pad the band with empty columns to keep the same facet widths
   
   band_pad <- data.frame(
     Sample = factor(sig_levels, levels = c(sample_order, sig_levels)),
@@ -1593,11 +1552,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   
-  # ============================================================
-  # 16. DIFFERENTIAL EXPRESSION AND VOLCANO PLOT
-  # ============================================================
-  
-  # Define TP53 groups explicitly
+  # DIFFERENTIAL EXPRESSION AND VOLCANO PLOT
   
   GROUP_SHORT <- factor(
     ifelse(
@@ -1608,20 +1563,18 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     levels = c("WT", "MUT")
   )
   
-  # Design matrix
-  
   design <- model.matrix(~ 0 + GROUP_SHORT)
   
   colnames(design) <- levels(GROUP_SHORT)
   
-  # Fit linear model on normalized log2-CPM
+  # Linear model on normalized log2-CPM
   
   fit <- limma::lmFit(
     logCPM[selected_genes, , drop = FALSE],
     design
   )
   
-  # Compare MUT against WT
+  # MUT against WT
   
   contrast <- limma::makeContrasts(
     MUT - WT,
@@ -1641,8 +1594,6 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     robust = TRUE
   )
   
-  # Extract results for all genes
-  
   volcano_results <- limma::topTable(
     fit_contrast,
     number = Inf,
@@ -1651,8 +1602,6 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   volcano_results$Gene <- rownames(volcano_results)
-  
-  # Save complete differential expression table
   
   write.table(
     volcano_results,
@@ -1665,7 +1614,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     row.names = FALSE
   )
   
-  # Significance thresholds
+  # Thresholds
   
   LOGFC_THRESHOLD <- 1
   PADJ_THRESHOLD <- 0.05
@@ -1716,8 +1665,6 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     significant_genes,
     10
   )
-  
-  # Volcano plot
   
   volcano_plot <- ggplot(
     volcano_results,
@@ -1786,8 +1733,6 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     dpi = 300
   )
   
-  # Export significant genes separately
-  
   write.table(
     significant_genes,
     file.path(
@@ -1805,11 +1750,9 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   )
   
   
-  # --------------------------------------------------
-  # 17. EXPLORATORY VARIABILITY VS EXPRESSION DIFFERENCE
-  # --------------------------------------------------
+  # VARIABILITY VERSUS EXPRESSION DIFFERENCE
   
-  # Select the 100 most variable genes
+  # Top most variable genes
   
   gene_variances <- apply(logCPM, 1, var, na.rm = TRUE)
   
@@ -1823,9 +1766,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     drop = FALSE
   ]
   
-  # --------------------------------------------------
   # GROUP COMPARISON
-  # --------------------------------------------------
   
   group_vector <- as.character(GROUP)
   
@@ -1841,8 +1782,6 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     stop("TP53 WT or MUT samples could not be identified.")
   }
   
-  # Mean expression in each group
-  
   mean_WT <- rowMeans(
     mvg_matrix[, WT_samples, drop = FALSE],
     na.rm = TRUE
@@ -1853,13 +1792,11 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     na.rm = TRUE
   )
   
-  # Difference in mean expression: MUT - WT
+  # Difference MUT minus WT
   
   expression_difference <- mean_MUT - mean_WT
   
-  # --------------------------------------------------
-  # BUILD RESULTS TABLE
-  # --------------------------------------------------
+  # RESULTS TABLE
   
   variability_results <- data.frame(
     Gene = selected_genes,
@@ -1870,9 +1807,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     stringsAsFactors = FALSE
   )
   
-  # Expression tendency
-  
-  # Expression tendency – WT perspective
+  # Expression tendency from the WT perspective
   
   variability_results$Expression_tendency_WT <- ifelse(
     variability_results$Difference_log2CPM < 0,
@@ -1884,7 +1819,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     )
   )
   
-  # Expression tendency – MUT perspective
+  # Expression tendency from the MUT perspective
   
   variability_results$Expression_tendency_MUT <- ifelse(
     variability_results$Difference_log2CPM > 0,
@@ -1896,16 +1831,12 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     )
   )
   
-  # Order by global variability
-  
   variability_results <- variability_results[
     order(
       variability_results$Variance_log2CPM,
       decreasing = TRUE
     ),
   ]
-  
-  # Save results
   
   write.table(
     variability_results,
@@ -1918,12 +1849,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     row.names = FALSE
   )
   
-  # --------------------------------------------------
-  # SELECT GENES TO LABEL
-  # --------------------------------------------------
-  
-  # Label the 10 genes showing the largest absolute
-  # expression differences between groups
+  # Label the 10 genes with the largest absolute difference
   
   labels_to_display <- variability_results[
     order(
@@ -1937,13 +1863,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     10
   )
   
-  # --------------------------------------------------
-  # VARIABILITY VS EXPRESSION DIFFERENCE PLOTS
-  # --------------------------------------------------
-  
-  # --------------------------------------------------
-  # WT PERSPECTIVE
-  # --------------------------------------------------
+  # WT PERSPECTIVE PLOT
   
   variability_plot_WT <- ggplot(
     variability_results,
@@ -2001,9 +1921,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     )
   
   
-  # --------------------------------------------------
-  # MUT PERSPECTIVE
-  # --------------------------------------------------
+  # MUT PERSPECTIVE PLOT
   
   variability_plot_MUT <- ggplot(
     variability_results,
@@ -2061,9 +1979,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     )
   
   
-  # --------------------------------------------------
   # SAVE PLOTS
-  # --------------------------------------------------
   
   ggsave(
     file.path(
@@ -2089,7 +2005,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
     dpi = 300
   )
   
-  # 17. SIGNIFICANCE RESULTS
+  # SIGNIFICANCE RESULTS
   
   if (length(significance_results) > 0) {
     
@@ -2114,6 +2030,440 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
       row.names = FALSE
     )
   }
+  
+  
+  # ANOVA ON PCA SCORES
+  
+  ANOVA_FACTORS <- c("Sexe", "kit")
+  
+  N_PC_TEST <- min(5, ncol(pca$x))
+  
+  anova_pca_data <- data.frame(
+    Sample = rownames(pca$x),
+    pca$x[, seq_len(N_PC_TEST), drop = FALSE],
+    Sexe = metadata$Sexe,
+    kit = metadata$kit,
+    check.names = FALSE
+  )
+  
+  anova_pca_data$Sexe <- factor(anova_pca_data$Sexe)
+  anova_pca_data$kit <- factor(anova_pca_data$kit)
+  
+  # Replace missing value encodings
+  for (variable in ANOVA_FACTORS) {
+    
+    values <- as.character(anova_pca_data[[variable]])
+    
+    values[values %in% c("", ".", "NA", "NaN")] <- NA
+    
+    anova_pca_data[[variable]] <- factor(values)
+  }
+  
+  anova_results <- list()
+  
+  # One partial F test per component and factor
+  
+  for (pc in paste0("PC", seq_len(N_PC_TEST))) {
+    
+    for (variable in ANOVA_FACTORS) {
+      
+      other_factor <- setdiff(
+        ANOVA_FACTORS,
+        variable
+      )
+      
+      test_data <- anova_pca_data[
+        complete.cases(
+          anova_pca_data[, c(pc, ANOVA_FACTORS)]
+        ),
+        ,
+        drop = FALSE
+      ]
+      
+      test_data <- droplevels(test_data)
+      
+      # Both factors need at least two levels
+      if (nlevels(test_data[[variable]]) < 2 ||
+          nlevels(test_data[[other_factor]]) < 2) {
+        next
+      }
+      
+      # Full model with both factors
+      full_model <- lm(
+        reformulate(
+          c(variable, other_factor),
+          response = pc
+        ),
+        data = test_data
+      )
+      
+      # Reduced model without the tested factor
+      reduced_model <- lm(
+        reformulate(
+          other_factor,
+          response = pc
+        ),
+        data = test_data
+      )
+      
+      comparison <- anova(
+        reduced_model,
+        full_model
+      )
+      
+      p_value <- comparison$`Pr(>F)`[2]
+      
+      anova_results[[length(anova_results) + 1]] <-
+        data.frame(
+          PC = pc,
+          Factor = variable,
+          N = nrow(test_data),
+          F_statistic = comparison$F[2],
+          P_value = p_value,
+          stringsAsFactors = FALSE
+        )
+    }
+  }
+  
+  # MULTIPLE TESTING CORRECTION
+  
+  anova_results <- do.call(
+    rbind,
+    anova_results
+  )
+  
+  anova_results$FDR <- p.adjust(
+    anova_results$P_value,
+    method = "BH"
+  )
+  
+  anova_results$Significance <- vapply(
+    anova_results$FDR,
+    significance_label,
+    character(1)
+  )
+  
+  anova_results <- anova_results[
+    order(
+      anova_results$Factor,
+      anova_results$PC
+    ),
+  ]
+  
+  write.table(
+    anova_results,
+    file.path(
+      OUTPUT_DIR,
+      "PCA_ANOVA_sex_library_kit.tsv"
+    ),
+    sep = "\t",
+    quote = FALSE,
+    row.names = FALSE
+  )
+  
+  print(anova_results)
+  
+  
+  # SAMPLE DISTRIBUTION TABLES
+  
+  sex_kit_distribution <- table(metadata$Sexe, metadata$kit, useNA = "ifany")
+  tp53_kit_distribution <- table(metadata$TP53_status, metadata$kit, useNA = "ifany")
+  loc_kit_distribution <- table(metadata$Localisation, metadata$kit, useNA = "ifany")
+  
+  sex_tp53_distribution <- table(metadata$Sexe, metadata$TP53_status, useNA = "ifany")
+  loc_tp53_distribution <- table(metadata$Localisation, metadata$TP53_status, useNA = "ifany")
+  loc_sex_distribution <- table(metadata$Localisation, metadata$Sexe, useNA = "ifany")
+  
+  print(sex_kit_distribution)
+  print(tp53_kit_distribution)
+  print(loc_kit_distribution)
+  print(sex_tp53_distribution)
+  print(loc_tp53_distribution)
+  print(loc_sex_distribution)
+  
+  write.table(
+    as.data.frame.matrix(sex_kit_distribution),
+    file.path(OUTPUT_DIR, "Sex_Kit_distribution.tsv"),
+    sep = "\t",
+    quote = FALSE,
+    col.names = NA
+  )
+  
+  
+  # PCA PC1 VERSUS PC3
+  
+  if (ncol(pca$x) < 3) {
+    stop("At least three principal components are required.")
+  }
+  
+  pca_pc1_pc3 <- data.frame(
+    Sample = rownames(pca$x),
+    PC1 = pca$x[, 1],
+    PC3 = pca$x[, 3],
+    TP53_status = metadata$TP53_status,
+    kit = metadata$kit,
+    check.names = FALSE
+  )
+  
+  for (variable in c("TP53_status", "kit")) {
+    values <- as.character(pca_pc1_pc3[[variable]])
+    values[values %in% c("", ".", "NA", "NaN")] <- NA
+    pca_pc1_pc3[[variable]] <- factor(values)
+  }
+  
+  
+  # PC1 VERSUS PC3 BY TP53 STATUS
+  
+  pca_pc1_pc3_tp53 <- ggplot(
+    pca_pc1_pc3,
+    aes(
+      x = PC1,
+      y = PC3,
+      color = TP53_status
+    )
+  ) +
+    geom_point(
+      size = 3,
+      alpha = 0.85
+    ) +
+    labs(
+      title = "PCA - PC1 vs PC3 according to TP53 status",
+      x = paste0("PC1 (", round(explained[1], 2), "%)"),
+      y = paste0("PC3 (", round(explained[3], 2), "%)"),
+      color = "TP53 status"
+    ) +
+    theme_classic() +
+    theme(
+      plot.title = element_text(
+        hjust = 0.5,
+        face = "bold"
+      )
+    )
+  
+  ggsave(
+    file.path(FIG,"groups", "PCA_PC1_PC3_TP53.png"),
+    plot = pca_pc1_pc3_tp53,
+    width = 8,
+    height = 6,
+    dpi = 300
+  )
+  
+  
+  # PC1 VERSUS PC3 BY LIBRARY KIT
+  
+  pca_pc1_pc3_kit <- ggplot(
+    pca_pc1_pc3,
+    aes(
+      x = PC1,
+      y = PC3,
+      color = kit
+    )
+  ) +
+    geom_point(
+      size = 3,
+      alpha = 0.85
+    ) +
+    labs(
+      title = "PCA - PC1 vs PC3 according to library kit",
+      x = paste0("PC1 (", round(explained[1], 2), "%)"),
+      y = paste0("PC3 (", round(explained[3], 2), "%)"),
+      color = "Library kit"
+    ) +
+    theme_classic() +
+    theme(
+      plot.title = element_text(
+        hjust = 0.5,
+        face = "bold"
+      )
+    )
+  
+  ggsave(
+    file.path(FIG, "groups", "PCA_PC1_PC3_Kit.png"),
+    plot = pca_pc1_pc3_kit,
+    width = 8,
+    height = 6,
+    dpi = 300
+  )
+  
+  
+  # GENES DRIVING SEX ASSOCIATED PCA VARIATION
+  
+  SEX_COLUMN <- "Sexe"
+  N_TOP_LOADING_GENES <- 30
+  
+  if (!"PC2" %in% colnames(pca$x)) {
+    stop("PC2 is not available in the PCA results.")
+  }
+  
+  if (!SEX_COLUMN %in% colnames(metadata)) {
+    stop("Sex column not found in metadata.")
+  }
+  
+  # Match metadata to PCA sample order
+  
+  metadata_index <- match(
+    rownames(pca$x),
+    metadata[[SAMPLE_ID]]
+  )
+  
+  if (any(is.na(metadata_index))) {
+    stop("Some PCA samples could not be matched to metadata.")
+  }
+  
+  sex_values <- as.character(
+    metadata[[SEX_COLUMN]][metadata_index]
+  )
+  
+  sex_values[sex_values %in% c("", ".", "NA", "NaN")] <- NA
+  
+  
+  # PC2 SCORES BY SEX
+  
+  sex_pc2_data <- data.frame(
+    Sample = rownames(pca$x),
+    PC2 = pca$x[, "PC2"],
+    Sexe = factor(sex_values)
+  )
+  
+  sex_pc2_data <- sex_pc2_data[
+    complete.cases(sex_pc2_data),
+    ,
+    drop = FALSE
+  ]
+  
+  sex_pc2_means <- aggregate(
+    PC2 ~ Sexe,
+    data = sex_pc2_data,
+    FUN = mean
+  )
+  
+  sex_pc2_means <- sex_pc2_means[
+    order(sex_pc2_means$PC2, decreasing = TRUE),
+  ]
+  
+  print(sex_pc2_means)
+  
+  write.table(
+    sex_pc2_means,
+    file.path(OUTPUT_DIR, "PC2_mean_scores_by_sex.tsv"),
+    sep = "\t",
+    quote = FALSE,
+    row.names = FALSE
+  )
+  
+  if (nrow(sex_pc2_means) < 2) {
+    stop("At least two sex groups are required.")
+  }
+  
+  higher_pc2_sex <- as.character(sex_pc2_means$Sexe[1])
+  lower_pc2_sex <- as.character(
+    sex_pc2_means$Sexe[nrow(sex_pc2_means)]
+  )
+  
+  
+  # PC2 GENE LOADINGS
+  
+  pc2_loadings <- data.frame(
+    Gene = rownames(pca$rotation),
+    Loading = pca$rotation[, "PC2"],
+    stringsAsFactors = FALSE
+  )
+  
+  pc2_loadings$Absolute_loading <- abs(
+    pc2_loadings$Loading
+  )
+  
+  # Rank genes by absolute loading
+  
+  pc2_loadings <- pc2_loadings[
+    order(
+      pc2_loadings$Absolute_loading,
+      decreasing = TRUE
+    ),
+  ]
+  
+  pc2_loadings$Rank <- seq_len(nrow(pc2_loadings))
+  
+  top_pc2_genes <- head(
+    pc2_loadings,
+    min(N_TOP_LOADING_GENES, nrow(pc2_loadings))
+  )
+  
+  top_pc2_genes$Loading_direction <- ifelse(
+    top_pc2_genes$Loading > 0,
+    "Positive",
+    "Negative"
+  )
+  
+  write.table(
+    top_pc2_genes,
+    file.path(OUTPUT_DIR, "Top_PC2_sex_associated_gene_loadings.tsv"),
+    sep = "\t",
+    quote = FALSE,
+    row.names = FALSE
+  )
+  
+  
+  # PLOT TOP PC2 LOADINGS
+  
+  top_pc2_genes$Loading_direction <- factor(
+    top_pc2_genes$Loading_direction,
+    levels = c("Negative", "Positive")
+  )
+  
+  pc2_loading_plot <- ggplot(
+    top_pc2_genes,
+    aes(
+      x = reorder(Gene, Loading),
+      y = Loading,
+      fill = Loading_direction
+    )
+  ) +
+    geom_col(width = 0.75) +
+    geom_hline(
+      yintercept = 0,
+      color = "black",
+      linewidth = 0.4
+    ) +
+    coord_flip() +
+    scale_fill_manual(
+      values = c(
+        "Negative" = "#377EB8",
+        "Positive" = "#E41A1C"
+      )
+    ) +
+    labs(
+      title = "Top genes contributing to PC2",
+      subtitle = paste(
+        "Higher mean PC2 score:",
+        higher_pc2_sex,
+        "| Lower mean PC2 score:",
+        lower_pc2_sex
+      ),
+      x = "Gene",
+      y = "PC2 loading",
+      fill = "Loading direction"
+    ) +
+    theme_classic() +
+    theme(
+      plot.title = element_text(
+        hjust = 0.5,
+        face = "bold"
+      ),
+      plot.subtitle = element_text(
+        hjust = 0.5
+      ),
+      legend.position = "bottom"
+    )
+  
+  ggsave(
+    file.path(FIG, "molecular", "Top_PC2_sex_associated_gene_loadings.png"),
+    plot = pc2_loading_plot,
+    width = 9,
+    height = 8,
+    dpi = 300
+  )
+  
   
   message("Descriptive statistics completed.")
 }
