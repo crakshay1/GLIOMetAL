@@ -5,7 +5,7 @@ suppressPackageStartupMessages({
   library(pheatmap)
 })
 
-descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
+descriptive_stats <- function(DATA_DIR, OUTPUT_DIR, TOP_GENES = 100)  {
   
   # CONFIGURATION
   
@@ -32,7 +32,6 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   
   SAMPLE_ID <- "sample"
   GROUP_COLUMN <- "DMG_subgroup"
-  TOP_GENES <- 100
   
   # Metadata variables used for PCA coloring if present
   
@@ -1840,10 +1839,7 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
   
   write.table(
     variability_results,
-    file.path(
-      OUTPUT_DIR,
-      "top_100_MVGs_expression_variability.tsv"
-    ),
+	file.path(OUTPUT_DIR, paste0("top_", TOP_GENES, "_MVGs_expression_variability.tsv")),
     sep = "\t",
     quote = FALSE,
     row.names = FALSE
@@ -2473,11 +2469,12 @@ descriptive_stats <- function(DATA_DIR, OUTPUT_DIR) {
 
 args <- commandArgs(trailingOnly = TRUE)
 
-if (length(args) != 2) {
-  stop("Usage: Rscript Desc.r DATA_DIR OUTPUT_DIR")
+if (length(args) < 2 || length(args) > 3) {
+  stop("Usage: Rscript Desc.r DATA_DIR OUTPUT_DIR [TOP_GENES]")
 }
 
 descriptive_stats(
   args[1],
-  args[2]
+  args[2],
+  if (length(args) == 3) as.integer(args[3]) else 100L
 )
