@@ -73,7 +73,7 @@ Rscript Desc.r <NORMALIZED_DIR> <OUTPUT_DIR>
 
 * Filtering: `filterByExpr` with `min.count = 10`, `min.total.count = 15` and `min.n = 3`, using the TP53 groups
 * Normalization: TMM factors, log2-CPM with `prior.count = 2`
-* Descriptive statistics: PCA on the 500 most variable genes
+* Descriptive statistics: PCA on the 100 most variable genes (MVGs), the number of MVGs can be changed in `preprocess.py`.
 
 ## Structure
 
@@ -105,7 +105,7 @@ Rscript Desc.r <NORMALIZED_DIR> <OUTPUT_DIR>
 │	├── normalized_log2CPM.tsv
 │	├── log2TPM.tsv
 │	└── normalization_factors.tsv
-├── DESCRIPTIVE/
+├── DESCRIPTIVE/MVG_x             # x being the number of chosen MVGs
 │	├── sample_descriptive_stats.tsv
 │	├── sample_statistics_by_group.tsv
 │	├── gene_descriptive_stats.tsv
@@ -113,6 +113,7 @@ Rscript Desc.r <NORMALIZED_DIR> <OUTPUT_DIR>
 │	├── sample_correlation.tsv
 │	├── PCA_coordinates.tsv
 │	└── PCA_explained_variance.tsv
-├── requirements.txt            # Python dependencies
-└── figures/                    # QC, PCA, correlation, distributions, group comparisons
+│ └── figures/                    # QC, PCA, correlation, distributions, group comparisons
+└── requirements.txt              # Python dependencies
+ 
 ```
