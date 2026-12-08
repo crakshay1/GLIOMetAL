@@ -79,16 +79,16 @@ Rscript Desc.r <NORMALIZED_DIR> <OUTPUT_DIR>
 
 ```
 .
-├── preprocess.py                   # Entry point
-├── Metadata.py                     # Metadata QC
-├── Integrity.py                    # Matrix and Salmon integrity checks
-├── Quantification.py               # Quantification QC
-├── Filter.r                        # Low-expression filtering
-├── Normalization.r                 # TMM normalization and transformations
-├── Desc.r                          # Descriptive statistics and figures
-├── metadata_qc/                    # Metadata QC tables and figures
+├── preprocess.py                    # Entry point
+├── Metadata.py                      # Metadata QC
+├── Integrity.py                     # Matrix and Salmon integrity checks
+├── Quantification.py                # Quantification QC
+├── Filter.r                         # Low-expression filtering
+├── Normalization.r                  # TMM normalization and transformations
+├── Desc.r                           # Descriptive statistics and figures
+├── metadata_qc/                     # Metadata QC tables and figures
 ├── INTEGRITY/
-│	 └── integrity_report.csv        # PASS / WARNING / FAIL report
+│	 └── integrity_report.csv          # PASS / WARNING / FAIL report
 ├── QUANTIFICATION/
 │	├── sample_qc_metrics.tsv
 │	├── tpm_distribution_statistics.tsv
@@ -105,15 +105,15 @@ Rscript Desc.r <NORMALIZED_DIR> <OUTPUT_DIR>
 │	├── normalized_log2CPM.tsv
 │	├── log2TPM.tsv
 │	└── normalization_factors.tsv
-├── DESCRIPTIVE/MVG_x             # x being the number of chosen MVGs
+├── DESCRIPTIVE/MVG_x                 # x being the number of chosen MVGs
 │	├── sample_descriptive_stats.tsv
 │	├── sample_statistics_by_group.tsv
 │	├── gene_descriptive_stats.tsv
 │	├── top_variable_genes.tsv
 │	├── sample_correlation.tsv
 │	├── PCA_coordinates.tsv
-│	└── PCA_explained_variance.tsv
-│ └── figures/                    # QC, PCA, correlation, distributions, group comparisons
-└── requirements.txt              # Python dependencies
+│	├── PCA_explained_variance.tsv
+│	└── figures/                       # QC, PCA, correlation, distributions, group comparisons
+└── requirements.txt                 # Python dependencies
  
 ```
