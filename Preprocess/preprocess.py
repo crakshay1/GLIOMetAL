@@ -12,8 +12,9 @@ from Integrity import Integrity
 from Quantification import quant_qc
 
 
-def run_r(script, data_dir, output_dir):
-    command = f"Rscript {shlex.quote(script)} {shlex.quote(str(data_dir))} {shlex.quote(str(output_dir))}"
+def run_r(script, data_dir, output_dir, *extra_args):
+    args = " ".join(shlex.quote(str(a)) for a in (data_dir, output_dir, *extra_args))
+    command = f"Rscript {shlex.quote(script)} {args}"
     status = os.system(command)
     if status != 0:
         sys.exit(f"Failed: {script}")
@@ -39,7 +40,8 @@ def main():
     shutil.copy(data_dir / "merged_samples_SYMBOL_tpm.tsv", normalized_dir)
     shutil.copy(data_dir / "Metadata_for_M2_Biomede.txt", normalized_dir)
 
-    run_r("Desc.r", normalized_dir, descriptive_dir)
+    for n in (100, 500):
+        run_r("Desc.r", normalized_dir, descriptive_dir / f"MVG_{n}", n)
 
 
 if __name__ == "__main__":
